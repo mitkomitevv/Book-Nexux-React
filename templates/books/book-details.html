@@ -1,0 +1,244 @@
+{% extends 'common/base.html' %}
+
+{% block content %}
+    <div class="container py-4">
+        <div class="row">
+            <!-- Left Section: Cover -->
+            <div class="col-12 col-md-7 col-lg-3 mb-8 book-cover-container d-flex flex-column align-items-center">
+                <!-- Book Cover -->
+                <div class="position-relative">
+                    <img src="{{ book.cover.url }}" alt="Book Cover" class="cover-image mb-4 rounded">
+                    <!-- Dropdown positioned relative to the image -->
+                    <div class="position-absolute w-100 d-flex justify-content-center" style="bottom: -20px;">
+                        {% include 'books/read-status-dropdown.html' %}
+                    </div>
+                </div>
+
+                <!-- Rating Section -->
+                <div class="text-center mt-4">
+                    <div class="d-flex align-items-center mt-3 stars-my-rating">
+                        <input type="hidden" name="csrfmiddlewaretoken" value="{{ csrf_token }}">
+                        <input id="input-{{ book.pk }}" name="rating" type="number" class="rating"
+                               data-size="xs" data-book-id="{{ book.pk }}"
+                               data-show-clear="true" data-show-caption="false" data-theme="krajee-fas"
+                               data-url="{% url 'rate-book' book.pk %}"
+                                {% if user_rating %}
+                               value="{{ user_rating }}"
+                                {% endif %}
+                        >
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Section: Details -->
+            <div class="col-lg-9 scrollable-right book-details-container">
+                {% if book.series_books.first.series.name %}
+                    {% with book.series_books.first as series_book %}
+                        <a href="{% url 'series-detail' series_book.series.pk %}" class="text-decoration-none">
+                            <h5 class="text-muted">
+                                {{ series_book.series.name|default:"" }}, #
+                                {{ series_book.number }}
+                            </h5>
+                        </a>
+                    {% endwith %}
+                {% endif %}
+                <h1 class="fw-bold">{{ book.title }}</h1>
+                <h5 class="text-secondary">
+                    {% if book.authors.exists %}
+                        {% for author in book.authors.all %}
+                            <a href="{% url 'author-details' author.pk %}" class="text-decoration-none">
+                                <h4 class="text-muted">
+                                    {{ author.name }}{% if not forloop.last %}, {% endif %}</h4>
+                            </a>
+                        {% endfor %}
+                    {% else %}
+                        <small class="text-muted">Author of {{ book.title }}</small>
+                    {% endif %}
+                </h5>
+                <div class="d-flex align-items-center my-3 mb-2 mt-2">
+                    <span class="stars">
+                        
+                        {% include 'books/book-star-rating.html' %}
+                        
+                    </span>
+                    <span class="average-rating">{{ average_rating|floatformat:2 }}</span>
+                    <span class="rating-count-review">
+                        {% if rating_count != 1 %}
+                            <small class="text-muted">{{ rating_count }} ratings</small>
+                        {% else %}
+                            <small class="text-muted">{{ rating_count }} rating</small>
+                        {% endif %}
+                    </span>
+                    <span class="rating-count-review">
+                        {% if review_count != 1 %}
+                            <small class="text-muted">{{ review_count }} reviews</small>
+                        {% else %}
+                            <small class="text-muted">{{ review_count }} review</small>
+                        {% endif %}
+                    </span>
+                </div>
+
+                <div id="summary-container" class="text-container mb-3">
+                    <p id="summary-text" class="text-truncate" style="white-space: pre-wrap;">
+                        {{ book.summary }}
+                    </p>
+                    <button id="toggle-summary" class="btn btn-link p-0 text-dark text-decoration-none">
+                        Show more ▼
+                    </button>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2 mb-4">
+                    <h6>Genres</h6>
+                    <span class="badge text-dark ">{{ book.genre }}</span>
+                </div>
+
+                <h6>Details</h6>
+                <ul class="list-unstyled">
+                    <li>{{ book.pages }} pages</li>
+                    <li>First published {{ book.publication_date }}</li>
+                </ul>
+
+                {% include 'reviews/write-show-reviews.html' %}
+
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Initialize reading list handlers only once when document is ready
+        $(document).ready(function () {
+            // Use event delegation to handle all reading list actions
+            $(document).on('click', '.reading-list-dropdown .dropdown-item', function (e) {
+                e.preventDefault();
+
+                const dropdownContainer = $(this).closest('.reading-list-dropdown');
+                const bookId = dropdownContainer.data('book-id');
+                const action = $(this).data('action');
+                const listType = $(this).data('list-type');
+                const dropdownButton = dropdownContainer.find('.dropdown-toggle');
+                const csrfToken = $('input[name="csrfmiddlewaretoken"]').val();
+
+                const url = action === 'add'
+                    ? '{% url "add-to-reading-list" %}'
+                    : '{% url "remove-from-reading-list" %}';
+
+                const data = action === 'add'
+                    ? {book_id: bookId, list_type: listType}
+                    : {book_id: bookId};
+
+                $.ajax({
+                    url: url,
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': csrfToken
+                    },
+                    data: data,
+                    success: function (response) {
+                        if (response.success) {
+                            if (action === 'add') {
+                                // Update button text based on list type
+                                const buttonText = {
+                                    'want_to_read': 'Want to Read',
+                                    'currently_reading': 'Currently Reading',
+                                    'read': 'Read',
+                                    'favorites': 'Favorites'
+                                }[listType];
+                                dropdownButton.text(buttonText);
+                            } else {
+                                dropdownButton.text('Add to List');
+                            }
+                        } else {
+                            console.error(`Failed to ${action} list: ${response.message}`);
+                        }
+                    },
+                    error: function (xhr, status, error) {
+                        alert(`Failed to ${action} reading list`);
+                    }
+                });
+            });
+        });
+    </script>
+
+    <script>
+        $(document).ready(function () {
+            // Initialize star rating for all rating inputs
+            $(".rating").each(function () {
+                var $ratingInput = $(this);
+                var ratingUrl = $ratingInput.data('url');  // Get the URL to submit the rating
+                var ratingValue = $ratingInput.val();  // Get the initial rating value for display
+
+                // Initialize the Krajee star rating plugin
+                $ratingInput.rating({
+                    theme: 'krajee-fas',
+                    filledStar: '<i class="fas fa-star"></i>',
+                    emptyStar: '<i class="far fa-star"></i>',
+                    showCaption: false,  // Hide caption below stars
+                    showClear: true,  // Enable clear button
+                    step: 0.5,  // Allow half-star ratings
+                    value: ratingValue  // Set initial value
+                }).on('rating:change', function (event, value) {
+                    // Fetch CSRF token for secure requests
+                    var csrfToken = $('input[name="csrfmiddlewaretoken"]').val();
+
+                    // Make AJAX POST request to save the rating
+                    $.ajax({
+                        url: ratingUrl,
+                        method: 'POST',
+                        headers: {
+                            'X-CSRFToken': csrfToken
+                        },
+                        data: {
+                            rating: value
+                        },
+                        success: function (response) {
+                            if (!response.success) {
+                                console.error('Failed to submit rating: ' + response.message);
+                            }
+                        },
+                        error: function () {
+                            console.error('Failed to submit rating');
+                        }
+                    });
+                }).on('rating:clear', function (event) {
+                    // Handle clearing the rating
+                    var csrfToken = $('input[name="csrfmiddlewaretoken"]').val();
+
+                    $.ajax({
+                        url: ratingUrl,
+                        method: 'DELETE',  // Changed method to DELETE to represent removing the rating
+                        headers: {
+                            'X-CSRFToken': csrfToken
+                        },
+                        success: function (response) {
+                            if (!response.success) {
+                                console.error('Failed to clear rating: ' + response.message);
+                            }
+                        },
+                        error: function () {
+                            console.error('Failed to clear rating');
+                        }
+                    });
+                });
+            });
+        });
+    </script>
+    
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            const summaryText = document.getElementById("summary-text");
+            const toggleSummary = document.getElementById("toggle-summary");
+
+            toggleSummary.addEventListener("click", function (event) {
+                event.preventDefault(); // Prevent the default anchor behavior
+
+                if (summaryText.classList.contains("text-truncate")) {
+                    summaryText.classList.remove("text-truncate");
+                    toggleSummary.textContent = "Show less ▲";
+                } else {
+                    summaryText.classList.add("text-truncate");
+                    toggleSummary.textContent = "Show more ▼";
+                }
+            });
+        });
+    </script>
+{% endblock %}
